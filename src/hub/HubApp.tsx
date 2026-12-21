@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import Home from "@/app/page";
+import { EarthenApp } from "@/components/earthen-app";
 import {
   createHubBridge,
   isEmbeddedInHub,
@@ -51,18 +51,18 @@ export function HubApp() {
   return (
     <HubNavigationProvider value={navigate}>
       {pathname === "/auth" ? (
-        <main className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
-          <p className="text-sm text-slate-500">
+        <main className="flex flex-1 flex-col items-center justify-center gap-4 bg-[#14110F] p-8 text-center text-[#D9CBB8]">
+          <p className="max-w-sm text-sm text-[#8E7F70]">
             {hubSession
               ? `Signed in via Game Hub as ${hubSession.user.name || hubSession.user.email}. Manage your account from the Game Hub lobby.`
-              : "Sign in from the Game Hub lobby to sync your progress across devices."}
+              : "Sign in from the Game Hub lobby to sync your kiln shelf across devices."}
           </p>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2.5">
             {embedded && (
               <button
                 type="button"
                 onClick={() => bridgeRef.current?.exitToHub()}
-                className="rounded-lg border px-4 py-2 text-sm font-medium"
+                className="min-h-[44px] rounded-xl border border-[#C88A52]/40 bg-[#C88A52]/15 px-4 text-sm text-[#D9CBB8]"
               >
                 Open Game Hub Lobby
               </button>
@@ -70,14 +70,27 @@ export function HubApp() {
             <button
               type="button"
               onClick={() => navigate("/")}
-              className="rounded-lg border px-4 py-2 text-sm font-medium"
+              className="min-h-[44px] rounded-xl border border-[#D9CBB8]/15 px-4 text-sm text-[#D9CBB8]"
             >
-              Back
+              Back to Earthen
             </button>
           </div>
         </main>
       ) : (
-        <Home />
+        <EarthenApp
+          initialUser={
+            hubSession
+              ? {
+                  id: hubSession.user.id,
+                  email: hubSession.user.email,
+                  displayName:
+                    hubSession.user.name ||
+                    hubSession.user.email.split("@")[0] ||
+                    "Night Potter",
+                }
+              : null
+          }
+        />
       )}
     </HubNavigationProvider>
   );

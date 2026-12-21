@@ -1,0 +1,522 @@
+// Zero-asset procedural Web Audio synthesizer & subtle haptics for Earthen
+
+const PENTATONIC_HZ = [
+  146.83, // D3
+  164.81, // E3
+  196.0, // G3
+  220.0, // A3
+  246.94, // B3
+  293.66, // D4
+  329.63, // E4
+  392.0, // G4
+];
+
+const COMPLETION_CHORD_HZ = [146.83, 220.0, 293.66, 329.63, 369.99]; // Warm Dmaj9/pentatonic
+
+function prefersReducedMotion(): boolean {
+  if (typeof window === "undefined" || !window.matchMedia) return false;
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+export function triggerHaptic(pattern: number | number[] = 8): void {
+  if (typeof navigator === "undefined" || typeof navigator.vibrate !== "function") {
+    return;
+  }
+  if (prefersReducedMotion()) return;
+  try {
+    navigator.vibrate(pattern);
+  } catch {
+    // Gracefully skip on unsupported devices
+  }
+}
+
+class EarthenAudioEngine {
+  private ctx: AudioContext | null = null;
+  private masterGain: GainNode | null = null;
+  private sfxFilter: BiquadFilterNode | null = null;
+  private sfxGain: GainNode | null = null;
+
+  private rainSource: AudioBufferSourceNode | null = null;
+  private rainFilter: BiquadFilterNode | null = null;
+  private rainDriftGain: GainNode | null = null;
+  private rainGain: GainNode | null = null;
+  private rainLfo: OscillatorNode | null = null;
+  private rainBuffer: AudioBuffer | null = null;
+  private noiseBuffer: AudioBuffer | null = null;
+
+  private soundEnabled = true;
+  private rainEnabled = false;
+  private dimness = 0;
+  private sleeping = false;
+  private swapNoteCounter = 0;
+
+  private ensureContext(): AudioContext | null {
+    if (typeof window === "undefined") return null;
+    if (!this.ctx) {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext })
+          .webkitAudioContext;
+      if (!AudioCtx) return null;
+
+      const ctx = new AudioCtx();
+      this.ctx = ctx;
+
+      const master = ctx.createGain();
+      master.gain.setValueAtTime(this.computeMasterLevel(), ctx.currentTime);
+      master.connect(ctx.destination);
+      this.masterGain = master;
+
+      const sfxFilter = ctx.createBiquadFilter();
+      sfxFilter.type = "lowpass";
+      sfxFilter.frequency.setValueAtTime(this.computeSfxCutoff(), ctx.currentTime);
+      sfxFilter.Q.setValueAtTime(0.6, ctx.currentTime);
+
+      const sfxGain = ctx.createGain();
+      sfxGain.gain.setValueAtTime(1, ctx.currentTime);
+      sfxFilter.connect(sfxGain);
+      sfxGain.connect(master);
+
+      this.sfxFilter = sfxFilter;
+      this.sfxGain = sfxGain;
+
+      // Pre-generate short white noise buffer for ceramic taps & lamp clicks
+      this.noiseBuffer = this.createWhiteNoiseBuffer(ctx, 0.25);
+      // Pre-generate 5-second seamless brown-pink rain noise buffer
+      this.rainBuffer = this.createRainNoiseBuffer(ctx, 5);
+    }
+
+    if (this.ctx.state === "suspended") {
+      void this.ctx.resume();
+    }
+    return this.ctx;
+  }
+
+  private createWhiteNoiseBuffer(ctx: AudioContext, seconds: number): AudioBuffer {
+    const length = Math.floor(ctx.sampleRate * seconds);
+    const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < length; i++) {
+      data[i] = Math.random() * 2 - 1;
+    }
+    return buffer;
+  }
+
+  private createRainNoiseBuffer(ctx: AudioContext, seconds: number): AudioBuffer {
+    const length = Math.floor(ctx.sampleRate * seconds);
+    const buffer = ctx.createBuffer(2, length, ctx.sampleRate);
+
+    for (let ch = 0; ch < 2; ch++) {
+      const data = buffer.getChannelData(ch);
+      let b0 = 0;
+      let b1 = 0;
+      let b2 = 0;
+      let brown = 0;
+      for (let i = 0; i < length; i++) {
+        const white = Math.random() * 2 - 1;
+        // Blend soft pink & brown noise for warm, non-hissy night rain
+        b0 = 0.99765 * b0 + white * 0.099046;
+        b1 = 0.963 * b1 + white * 0.2965164;
+        b2 = 0.57 * b2 + white * 1.0526913;
+        const pink = (b0 + b1 + b2 + white * 0.1848) * 0.11;
+        brown = (brown + 0.02 * white) / 1.02;
+        data[i] = pink * 0.55 + brown * 1.35;
+      }
+      // Crossfade loop ends smoothly over 0.25s to avoid any seam click
+      const fadeSamples = Math.min(Math.floor(ctx.sampleRate * 0.25), Math.floor(length / 4));
+      for (let i = 0; i < fadeSamples; i++) {
+        const t = i / fadeSamples;
+        const endIdx = length - fadeSamples + i;
+        data[endIdx] = data[endIdx] * (1 - t) + data[i] * t;
+      }
+    }
+
+    return buffer;
+  }
+
+  private computeMasterLevel(): number {
+    if (!this.soundEnabled || this.sleeping) return 0.0001;
+    // Proportionally soften overall gain from 0.92 down to 0.44 as dimness rises
+    return 0.92 - this.dimness * 0.48;
+  }
+
+  private computeSfxCutoff(): number {
+    return 2400 - this.dimness * 1250;
+  }
+
+  private computeRainCutoff(): number {
+    return 680 - this.dimness * 300;
+  }
+
+  public unlock(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    if (this.rainEnabled && !this.sleeping && this.soundEnabled) {
+      this.startRainNodes();
+    }
+  }
+
+  public setSoundEnabled(enabled: boolean): void {
+    this.soundEnabled = enabled;
+    if (!this.ctx || !this.masterGain) return;
+    const now = this.ctx.currentTime;
+    this.masterGain.gain.cancelScheduledValues(now);
+    this.masterGain.gain.setValueAtTime(
+      Math.max(0.0001, this.masterGain.gain.value),
+      now,
+    );
+    this.masterGain.gain.linearRampToValueAtTime(
+      this.computeMasterLevel(),
+      now + 0.18,
+    );
+    if (enabled && this.rainEnabled && !this.sleeping) {
+      this.startRainNodes();
+    }
+  }
+
+  public setRainEnabled(enabled: boolean): void {
+    this.rainEnabled = enabled;
+    if (enabled) {
+      const ctx = this.ensureContext();
+      if (!ctx) return;
+      if (!this.sleeping) {
+        this.startRainNodes();
+      }
+    } else {
+      this.stopRainNodes(0.45);
+    }
+  }
+
+  private startRainNodes(): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.masterGain || !this.rainBuffer) return;
+
+    if (this.rainSource && this.rainGain) {
+      const now = ctx.currentTime;
+      this.rainGain.gain.cancelScheduledValues(now);
+      this.rainGain.gain.setValueAtTime(Math.max(0.0001, this.rainGain.gain.value), now);
+      this.rainGain.gain.linearRampToValueAtTime(0.24, now + 0.6);
+      return;
+    }
+
+    const source = ctx.createBufferSource();
+    source.buffer = this.rainBuffer;
+    source.loop = true;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = "lowpass";
+    filter.frequency.setValueAtTime(this.computeRainCutoff(), ctx.currentTime);
+    filter.Q.setValueAtTime(0.5, ctx.currentTime);
+
+    // Subtle organic volume drift via slow LFO
+    const driftGain = ctx.createGain();
+    driftGain.gain.setValueAtTime(0.88, ctx.currentTime);
+
+    const lfo = ctx.createOscillator();
+    lfo.type = "sine";
+    lfo.frequency.setValueAtTime(0.085, ctx.currentTime);
+    const lfoDepth = ctx.createGain();
+    lfoDepth.gain.setValueAtTime(0.12, ctx.currentTime);
+    lfo.connect(lfoDepth);
+    lfoDepth.connect(driftGain.gain);
+    lfo.start();
+
+    const rainGain = ctx.createGain();
+    const now = ctx.currentTime;
+    rainGain.gain.setValueAtTime(0.0001, now);
+    rainGain.gain.linearRampToValueAtTime(0.24, now + 0.9);
+
+    source.connect(filter);
+    filter.connect(driftGain);
+    driftGain.connect(rainGain);
+    rainGain.connect(this.masterGain);
+    source.start();
+
+    this.rainSource = source;
+    this.rainFilter = filter;
+    this.rainDriftGain = driftGain;
+    this.rainGain = rainGain;
+    this.rainLfo = lfo;
+  }
+
+  private stopRainNodes(fadeSeconds: number): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.rainGain || !this.rainSource) return;
+
+    const now = ctx.currentTime;
+    const gainNode = this.rainGain;
+    const sourceNode = this.rainSource;
+    const lfoNode = this.rainLfo;
+
+    gainNode.gain.cancelScheduledValues(now);
+    gainNode.gain.setValueAtTime(Math.max(0.0001, gainNode.gain.value), now);
+    gainNode.gain.linearRampToValueAtTime(0.0001, now + fadeSeconds);
+
+    this.rainSource = null;
+    this.rainFilter = null;
+    this.rainDriftGain = null;
+    this.rainGain = null;
+    this.rainLfo = null;
+
+    setTimeout(() => {
+      try {
+        sourceNode.stop();
+        sourceNode.disconnect();
+      } catch {
+        // Already stopped
+      }
+      try {
+        lfoNode?.stop();
+        lfoNode?.disconnect();
+      } catch {
+        // Already stopped
+      }
+      try {
+        gainNode.disconnect();
+      } catch {
+        // Already disconnected
+      }
+    }, Math.ceil((fadeSeconds + 0.15) * 1000));
+  }
+
+  public setDimness(value: number): void {
+    const clamped = Math.max(0, Math.min(1, value));
+    this.dimness = clamped;
+    if (!this.ctx || this.sleeping) return;
+    const now = this.ctx.currentTime;
+
+    if (this.masterGain) {
+      this.masterGain.gain.setTargetAtTime(this.computeMasterLevel(), now, 0.35);
+    }
+    if (this.sfxFilter) {
+      this.sfxFilter.frequency.setTargetAtTime(this.computeSfxCutoff(), now, 0.35);
+    }
+    if (this.rainFilter) {
+      this.rainFilter.frequency.setTargetAtTime(this.computeRainCutoff(), now, 0.35);
+    }
+  }
+
+  public playPickup(): void {
+    if (!this.soundEnabled || this.sleeping) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxFilter || !this.noiseBuffer) return;
+
+    const now = ctx.currentTime;
+
+    // Soft damped bandpass noise burst (ceramic glaze brush/tap)
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.noiseBuffer;
+
+    const bp = ctx.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.frequency.setValueAtTime(1120 + Math.random() * 140, now);
+    bp.Q.setValueAtTime(3.2, now);
+
+    const nGain = ctx.createGain();
+    nGain.gain.setValueAtTime(0.0001, now);
+    nGain.gain.linearRampToValueAtTime(0.085, now + 0.004);
+    nGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.028);
+
+    noise.connect(bp);
+    bp.connect(nGain);
+    nGain.connect(this.sfxFilter);
+    noise.start(now);
+    noise.stop(now + 0.035);
+
+    // Subtle warm woody/ceramic resonance
+    const osc = ctx.createOscillator();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(320 + Math.random() * 25, now);
+    osc.frequency.exponentialRampToValueAtTime(240, now + 0.045);
+
+    const oGain = ctx.createGain();
+    oGain.gain.setValueAtTime(0.0001, now);
+    oGain.gain.linearRampToValueAtTime(0.048, now + 0.005);
+    oGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.055);
+
+    osc.connect(oGain);
+    oGain.connect(this.sfxFilter);
+    osc.start(now);
+    osc.stop(now + 0.065);
+  }
+
+  public playSwap(placedCorrectly = false, streak = 0): void {
+    if (!this.soundEnabled || this.sleeping) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxFilter || !this.noiseBuffer) return;
+
+    const now = ctx.currentTime;
+
+    // Muted ceramic clack
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.noiseBuffer;
+
+    const bp = ctx.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.frequency.setValueAtTime(840 + Math.random() * 120, now);
+    bp.Q.setValueAtTime(2.6, now);
+
+    const nGain = ctx.createGain();
+    nGain.gain.setValueAtTime(0.0001, now);
+    nGain.gain.linearRampToValueAtTime(0.11, now + 0.004);
+    nGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.036);
+
+    noise.connect(bp);
+    bp.connect(nGain);
+    nGain.connect(this.sfxFilter);
+    noise.start(now);
+    noise.stop(now + 0.045);
+
+    // Quiet, slow-decay warm pentatonic note
+    const noteIndex = placedCorrectly
+      ? Math.min(PENTATONIC_HZ.length - 1, Math.max(0, streak))
+      : this.swapNoteCounter++ % 5;
+    const freq = PENTATONIC_HZ[noteIndex];
+
+    const osc = ctx.createOscillator();
+    osc.type = placedCorrectly ? "sine" : "triangle";
+    osc.frequency.setValueAtTime(freq, now);
+
+    const oGain = ctx.createGain();
+    oGain.gain.setValueAtTime(0.0001, now);
+    oGain.gain.linearRampToValueAtTime(placedCorrectly ? 0.095 : 0.055, now + 0.018);
+    oGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.55);
+
+    osc.connect(oGain);
+    oGain.connect(this.sfxFilter);
+    osc.start(now);
+    osc.stop(now + 0.6);
+  }
+
+  public playCornerKnock(): void {
+    if (!this.soundEnabled || this.sleeping) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxFilter) return;
+
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(170, now);
+    osc.frequency.exponentialRampToValueAtTime(115, now + 0.04);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(0.055, now + 0.004);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.05);
+
+    osc.connect(gain);
+    gain.connect(this.sfxFilter);
+    osc.start(now);
+    osc.stop(now + 0.06);
+  }
+
+  public playNudge(): void {
+    if (!this.soundEnabled || this.sleeping) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxFilter) return;
+
+    const now = ctx.currentTime;
+    [293.66, 440.0].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(freq, now + i * 0.07);
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.0001, now + i * 0.07);
+      gain.gain.linearRampToValueAtTime(0.042, now + i * 0.07 + 0.09);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.07 + 0.65);
+
+      osc.connect(gain);
+      gain.connect(this.sfxFilter!);
+      osc.start(now + i * 0.07);
+      osc.stop(now + i * 0.07 + 0.7);
+    });
+  }
+
+  public playCompletionChord(): void {
+    if (!this.soundEnabled || this.sleeping) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxFilter) return;
+
+    const now = ctx.currentTime;
+    COMPLETION_CHORD_HZ.forEach((freq, i) => {
+      const start = now + i * 0.11;
+      const osc = ctx.createOscillator();
+      osc.type = i < 2 ? "triangle" : "sine";
+      osc.frequency.setValueAtTime(freq, start);
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.linearRampToValueAtTime(0.058 - i * 0.005, start + 0.26);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 2.9);
+
+      osc.connect(gain);
+      gain.connect(this.sfxFilter!);
+      osc.start(start);
+      osc.stop(start + 3.0);
+    });
+  }
+
+  public playLampClickAndFadeOut(fadeSeconds = 2.5): void {
+    const ctx = this.ensureContext();
+    if (ctx && this.soundEnabled && this.noiseBuffer && this.masterGain) {
+      const now = ctx.currentTime;
+      // Quiet dual-transient mechanical bedside pull-chain click
+      [0, 0.038].forEach((offset, idx) => {
+        const noise = ctx.createBufferSource();
+        noise.buffer = this.noiseBuffer!;
+
+        const bp = ctx.createBiquadFilter();
+        bp.type = "bandpass";
+        bp.frequency.setValueAtTime(idx === 0 ? 1850 : 2350, now + offset);
+        bp.Q.setValueAtTime(4.0, now + offset);
+
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, now + offset);
+        g.gain.linearRampToValueAtTime(idx === 0 ? 0.11 : 0.08, now + offset + 0.002);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + offset + 0.016);
+
+        noise.connect(bp);
+        bp.connect(g);
+        g.connect(ctx.destination);
+        noise.start(now + offset);
+        noise.stop(now + offset + 0.022);
+      });
+    }
+
+    this.sleeping = true;
+    this.stopRainNodes(fadeSeconds);
+
+    if (this.ctx && this.masterGain) {
+      const now = this.ctx.currentTime;
+      this.masterGain.gain.cancelScheduledValues(now);
+      this.masterGain.gain.setValueAtTime(
+        Math.max(0.0001, this.masterGain.gain.value),
+        now,
+      );
+      this.masterGain.gain.linearRampToValueAtTime(0.0001, now + fadeSeconds);
+    }
+  }
+
+  public wakeFromSleep(): void {
+    this.sleeping = false;
+    this.dimness = 0;
+    if (!this.ctx || !this.masterGain) return;
+
+    const now = this.ctx.currentTime;
+    this.masterGain.gain.cancelScheduledValues(now);
+    this.masterGain.gain.setValueAtTime(0.0001, now);
+    this.masterGain.gain.linearRampToValueAtTime(
+      this.computeMasterLevel(),
+      now + 0.8,
+    );
+    if (this.sfxFilter) {
+      this.sfxFilter.frequency.setTargetAtTime(this.computeSfxCutoff(), now, 0.3);
+    }
+    if (this.rainEnabled && this.soundEnabled) {
+      this.startRainNodes();
+    }
+  }
+}
+
+export const earthenAudio = new EarthenAudioEngine();
