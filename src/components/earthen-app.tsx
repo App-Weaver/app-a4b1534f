@@ -11,7 +11,7 @@ import {
 } from "react";
 import { CeramicBoard } from "@/components/ceramic-board";
 import { KilnDrawer } from "@/components/kiln-drawer";
-import { earthenAudio, triggerHaptic } from "@/lib/audio";
+import { earthenAudio } from "@/lib/audio";
 import { lerpHex } from "@/lib/color";
 import {
   formatReadableDate,
@@ -282,7 +282,6 @@ export function EarthenApp({ initialUser = null }: EarthenAppProps) {
       setNudgePair(null);
       setSessionBoards((b) => b + 1);
       earthenAudio.playCompletionChord();
-      triggerHaptic([4, 60, 5]);
 
       const todayKey = getLocalDateKey();
       setLocalState((prev) => {
@@ -304,32 +303,29 @@ export function EarthenApp({ initialUser = null }: EarthenAppProps) {
       if (isFused) return;
       setNudgePair(null);
 
-      setTiles((prev) => {
-        const next = [...prev];
-        [next[indexA], next[indexB]] = [next[indexB], next[indexA]];
+      const next = [...tiles];
+      [next[indexA], next[indexB]] = [next[indexB], next[indexA]];
 
-        const placedCorrectly =
-          next[indexA].solvedIndex === indexA ||
-          next[indexB].solvedIndex === indexB;
+      const placedCorrectly =
+        next[indexA].solvedIndex === indexA ||
+        next[indexB].solvedIndex === indexB;
 
-        if (placedCorrectly) {
-          streakRef.current = Math.min(7, streakRef.current + 1);
-        } else {
-          streakRef.current = 0;
-        }
+      if (placedCorrectly) {
+        streakRef.current = Math.min(7, streakRef.current + 1);
+      } else {
+        streakRef.current = 0;
+      }
 
-        earthenAudio.playSwap(placedCorrectly, streakRef.current);
-        triggerHaptic(3);
-        setSessionSwaps((s) => s + 1);
+      // Trigger stone placement audio synchronously inside the pointer gesture
+      earthenAudio.playSwap(placedCorrectly, streakRef.current);
+      setTiles(next);
+      setSessionSwaps((s) => s + 1);
 
-        if (isBoardSolved(next)) {
-          setTimeout(() => handleBoardSolved(glaze), 120);
-        }
-
-        return next;
-      });
+      if (isBoardSolved(next)) {
+        setTimeout(() => handleBoardSolved(glaze), 120);
+      }
     },
-    [isFused, glaze, handleBoardSolved],
+    [isFused, tiles, glaze, handleBoardSolved],
   );
 
   const handleTapFused = useCallback(() => {
@@ -369,7 +365,6 @@ export function EarthenApp({ initialUser = null }: EarthenAppProps) {
     const pair = findGentleNudgePair(tiles);
     if (!pair) return;
     earthenAudio.playNudge();
-    triggerHaptic(3);
     setNudgePair(pair);
     if (nudgeTimerRef.current) clearTimeout(nudgeTimerRef.current);
     nudgeTimerRef.current = setTimeout(() => {
@@ -421,7 +416,6 @@ export function EarthenApp({ initialUser = null }: EarthenAppProps) {
 
   const handleGoodnight = () => {
     earthenAudio.playLampClickAndFadeOut(2.5);
-    triggerHaptic(4);
     setIsSleeping(true);
     requestAnimationFrame(() => {
       setSleepFadeIn(true);
@@ -439,7 +433,6 @@ export function EarthenApp({ initialUser = null }: EarthenAppProps) {
   const wakeIntoNewSession = useCallback(() => {
     cancelWakeHold();
     earthenAudio.wakeFromSleep();
-    triggerHaptic(4);
     // Reset dimness smoothly back to starting dusk level
     setElapsedActiveSeconds(0);
     setSessionBoards(0);

@@ -1,4 +1,4 @@
-// Zero-asset procedural Web Audio synthesizer & subtle haptics for Earthen
+// Zero-asset procedural Web Audio synthesizer for Earthen
 
 const PENTATONIC_HZ = [
   146.83, // D3
@@ -12,23 +12,6 @@ const PENTATONIC_HZ = [
 ];
 
 const COMPLETION_CHORD_HZ = [146.83, 220.0, 293.66, 329.63, 369.99]; // Warm Dmaj9/pentatonic
-
-function prefersReducedMotion(): boolean {
-  if (typeof window === "undefined" || !window.matchMedia) return false;
-  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-}
-
-export function triggerHaptic(pattern: number | number[] = 3): void {
-  if (typeof navigator === "undefined" || typeof navigator.vibrate !== "function") {
-    return;
-  }
-  if (prefersReducedMotion()) return;
-  try {
-    navigator.vibrate(pattern);
-  } catch {
-    // Gracefully skip on unsupported devices
-  }
-}
 
 class EarthenAudioEngine {
   private ctx: AudioContext | null = null;
@@ -92,6 +75,20 @@ class EarthenAudioEngine {
     return this.ctx;
   }
 
+  private runWithRunningContext(fn: (ctx: AudioContext) => void): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    if (ctx.state === "running") {
+      fn(ctx);
+    } else {
+      void ctx.resume().then(() => {
+        if (ctx.state === "running") {
+          fn(ctx);
+        }
+      });
+    }
+  }
+
   private createWhiteNoiseBuffer(ctx: AudioContext, seconds: number): AudioBuffer {
     const length = Math.floor(ctx.sampleRate * seconds);
     const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
@@ -141,7 +138,7 @@ class EarthenAudioEngine {
   }
 
   private computeSfxCutoff(): number {
-    return 2400 - this.dimness * 1250;
+    return 3600 - this.dimness * 1700;
   }
 
   private computeRainCutoff(): number {
@@ -151,6 +148,16 @@ class EarthenAudioEngine {
   public unlock(): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
+    // Play a 1-sample silent buffer to reliably unlock Web Audio on iOS Safari
+    try {
+      const silent = ctx.createBuffer(1, 1, ctx.sampleRate);
+      const src = ctx.createBufferSource();
+      src.buffer = silent;
+      src.connect(ctx.destination);
+      src.start(0);
+    } catch {
+      // Ignore unlock errors
+    }
     if (this.rainEnabled && !this.sleeping && this.soundEnabled) {
       this.startRainNodes();
     }
@@ -298,158 +305,180 @@ class EarthenAudioEngine {
 
   public playPickup(): void {
     if (!this.soundEnabled || this.sleeping) return;
-    const ctx = this.ensureContext();
-    if (!ctx || !this.sfxFilter || !this.noiseBuffer) return;
+    this.runWithRunningContext((ctx) => {
+      if (!this.sfxFilter || !this.noiseBuffer) return;
 
-    const now = ctx.currentTime;
+      const now = ctx.currentTime;
 
-    // Soft damped bandpass noise burst (ceramic glaze brush/tap)
-    const noise = ctx.createBufferSource();
-    noise.buffer = this.noiseBuffer;
+      // Soft ceramic lift brush/tap
+      const noise = ctx.createBufferSource();
+      noise.buffer = this.noiseBuffer;
 
-    const bp = ctx.createBiquadFilter();
-    bp.type = "bandpass";
-    bp.frequency.setValueAtTime(1120 + Math.random() * 140, now);
-    bp.Q.setValueAtTime(3.2, now);
+      const bp = ctx.createBiquadFilter();
+      bp.type = "bandpass";
+      bp.frequency.setValueAtTime(1450 + Math.random() * 180, now);
+      bp.Q.setValueAtTime(1.8, now);
 
-    const nGain = ctx.createGain();
-    nGain.gain.setValueAtTime(0.0001, now);
-    nGain.gain.linearRampToValueAtTime(0.085, now + 0.004);
-    nGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.028);
+      const nGain = ctx.createGain();
+      nGain.gain.setValueAtTime(0.0001, now);
+      nGain.gain.linearRampToValueAtTime(0.24, now + 0.003);
+      nGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.028);
 
-    noise.connect(bp);
-    bp.connect(nGain);
-    nGain.connect(this.sfxFilter);
-    noise.start(now);
-    noise.stop(now + 0.035);
+      noise.connect(bp);
+      bp.connect(nGain);
+      nGain.connect(this.sfxFilter);
+      noise.start(now);
+      noise.stop(now + 0.036);
 
-    // Subtle warm woody/ceramic resonance
-    const osc = ctx.createOscillator();
-    osc.type = "triangle";
-    osc.frequency.setValueAtTime(320 + Math.random() * 25, now);
-    osc.frequency.exponentialRampToValueAtTime(240, now + 0.045);
+      // Subtle warm stoneware resonance
+      const osc = ctx.createOscillator();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(380 + Math.random() * 25, now);
+      osc.frequency.exponentialRampToValueAtTime(260, now + 0.045);
 
-    const oGain = ctx.createGain();
-    oGain.gain.setValueAtTime(0.0001, now);
-    oGain.gain.linearRampToValueAtTime(0.048, now + 0.005);
-    oGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.055);
+      const oGain = ctx.createGain();
+      oGain.gain.setValueAtTime(0.0001, now);
+      oGain.gain.linearRampToValueAtTime(0.14, now + 0.004);
+      oGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.055);
 
-    osc.connect(oGain);
-    oGain.connect(this.sfxFilter);
-    osc.start(now);
-    osc.stop(now + 0.065);
+      osc.connect(oGain);
+      oGain.connect(this.sfxFilter);
+      osc.start(now);
+      osc.stop(now + 0.065);
+    });
   }
 
-  public playStoneSettle(): void {
-    if (!this.soundEnabled || this.sleeping) return;
-    const ctx = this.ensureContext();
-    if (!ctx || !this.sfxFilter || !this.noiseBuffer) return;
+  private renderStoneSettle(ctx: AudioContext): void {
+    if (!this.sfxFilter || !this.noiseBuffer) return;
 
     const now = ctx.currentTime;
 
-    // Soft stoneware body thud when a tile settles into a cell
+    // 1. Warm stoneware body knock (projects cleanly on phone & laptop speakers)
     const body = ctx.createOscillator();
-    body.type = "sine";
-    body.frequency.setValueAtTime(185 + Math.random() * 18, now);
-    body.frequency.exponentialRampToValueAtTime(86, now + 0.044);
+    body.type = "triangle";
+    body.frequency.setValueAtTime(420 + Math.random() * 35, now);
+    body.frequency.exponentialRampToValueAtTime(185, now + 0.038);
 
     const bodyGain = ctx.createGain();
     bodyGain.gain.setValueAtTime(0.0001, now);
-    bodyGain.gain.linearRampToValueAtTime(0.11, now + 0.003);
-    bodyGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.056);
+    bodyGain.gain.linearRampToValueAtTime(0.42, now + 0.0025);
+    bodyGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.062);
 
     body.connect(bodyGain);
     bodyGain.connect(this.sfxFilter);
     body.start(now);
-    body.stop(now + 0.064);
+    body.stop(now + 0.072);
 
-    // Primary crisp mineral/ceramic contact transient
+    // 2. Primary crisp stoneware-on-stone contact transient
     const click1 = ctx.createBufferSource();
     click1.buffer = this.noiseBuffer;
 
     const bp1 = ctx.createBiquadFilter();
     bp1.type = "bandpass";
-    bp1.frequency.setValueAtTime(1750 + Math.random() * 220, now);
-    bp1.Q.setValueAtTime(3.6, now);
+    bp1.frequency.setValueAtTime(1350 + Math.random() * 200, now);
+    bp1.Q.setValueAtTime(1.6, now);
 
     const g1 = ctx.createGain();
     g1.gain.setValueAtTime(0.0001, now);
-    g1.gain.linearRampToValueAtTime(0.125, now + 0.002);
-    g1.gain.exponentialRampToValueAtTime(0.0001, now + 0.02);
+    g1.gain.linearRampToValueAtTime(0.55, now + 0.002);
+    g1.gain.exponentialRampToValueAtTime(0.0001, now + 0.032);
 
     click1.connect(bp1);
     bp1.connect(g1);
     g1.connect(this.sfxFilter);
     click1.start(now);
-    click1.stop(now + 0.026);
+    click1.stop(now + 0.04);
 
-    // Secondary micro-settle tap ~18ms later as ceramic rests flush on the tray
-    const t2 = now + 0.018;
+    // 3. Secondary micro-settle stone clink ~16ms later as tile seats flush
+    const t2 = now + 0.016;
     const click2 = ctx.createBufferSource();
     click2.buffer = this.noiseBuffer;
 
     const bp2 = ctx.createBiquadFilter();
     bp2.type = "bandpass";
-    bp2.frequency.setValueAtTime(1220 + Math.random() * 140, t2);
-    bp2.Q.setValueAtTime(3.0, t2);
+    bp2.frequency.setValueAtTime(2100 + Math.random() * 220, t2);
+    bp2.Q.setValueAtTime(2.0, t2);
 
     const g2 = ctx.createGain();
     g2.gain.setValueAtTime(0.0001, t2);
-    g2.gain.linearRampToValueAtTime(0.062, t2 + 0.002);
-    g2.gain.exponentialRampToValueAtTime(0.0001, t2 + 0.016);
+    g2.gain.linearRampToValueAtTime(0.32, t2 + 0.002);
+    g2.gain.exponentialRampToValueAtTime(0.0001, t2 + 0.024);
 
     click2.connect(bp2);
     bp2.connect(g2);
     g2.connect(this.sfxFilter);
     click2.start(t2);
-    click2.stop(t2 + 0.022);
+    click2.stop(t2 + 0.032);
 
-    // Subtle damped stone harmonic ring
-    const ring = ctx.createOscillator();
-    ring.type = "triangle";
-    ring.frequency.setValueAtTime(530 + Math.random() * 35, now);
-    ring.frequency.exponentialRampToValueAtTime(495, now + 0.055);
+    // 4. Damped ceramic/stone harmonic resonance
+    const ring1 = ctx.createOscillator();
+    ring1.type = "sine";
+    ring1.frequency.setValueAtTime(740 + Math.random() * 45, now);
+    ring1.frequency.exponentialRampToValueAtTime(690, now + 0.075);
 
-    const ringGain = ctx.createGain();
-    ringGain.gain.setValueAtTime(0.0001, now);
-    ringGain.gain.linearRampToValueAtTime(0.026, now + 0.003);
-    ringGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.062);
+    const r1Gain = ctx.createGain();
+    r1Gain.gain.setValueAtTime(0.0001, now);
+    r1Gain.gain.linearRampToValueAtTime(0.22, now + 0.003);
+    r1Gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.082);
 
-    ring.connect(ringGain);
-    ringGain.connect(this.sfxFilter);
-    ring.start(now);
-    ring.stop(now + 0.07);
+    ring1.connect(r1Gain);
+    r1Gain.connect(this.sfxFilter);
+    ring1.start(now);
+    ring1.stop(now + 0.092);
+
+    const ring2 = ctx.createOscillator();
+    ring2.type = "sine";
+    ring2.frequency.setValueAtTime(1180 + Math.random() * 60, now);
+    ring2.frequency.exponentialRampToValueAtTime(1120, now + 0.055);
+
+    const r2Gain = ctx.createGain();
+    r2Gain.gain.setValueAtTime(0.0001, now);
+    r2Gain.gain.linearRampToValueAtTime(0.1, now + 0.002);
+    r2Gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.06);
+
+    ring2.connect(r2Gain);
+    r2Gain.connect(this.sfxFilter);
+    ring2.start(now);
+    ring2.stop(now + 0.07);
+  }
+
+  public playStoneSettle(): void {
+    if (!this.soundEnabled || this.sleeping) return;
+    this.runWithRunningContext((ctx) => {
+      this.renderStoneSettle(ctx);
+    });
   }
 
   public playSwap(placedCorrectly = false, streak = 0): void {
     if (!this.soundEnabled || this.sleeping) return;
-    const ctx = this.ensureContext();
-    if (!ctx || !this.sfxFilter || !this.noiseBuffer) return;
+    this.runWithRunningContext((ctx) => {
+      if (!this.sfxFilter) return;
 
-    // Tactile stone placement sound
-    this.playStoneSettle();
+      // Clearly audible tactile stone placement sound
+      this.renderStoneSettle(ctx);
 
-    const now = ctx.currentTime;
+      const now = ctx.currentTime;
 
-    // Quiet, slow-decay warm pentatonic note paired with stone placement
-    const noteIndex = placedCorrectly
-      ? Math.min(PENTATONIC_HZ.length - 1, Math.max(0, streak))
-      : this.swapNoteCounter++ % 5;
-    const freq = PENTATONIC_HZ[noteIndex];
+      // Quiet, slow-decay warm pentatonic note paired with stone placement
+      const noteIndex = placedCorrectly
+        ? Math.min(PENTATONIC_HZ.length - 1, Math.max(0, streak))
+        : this.swapNoteCounter++ % 5;
+      const freq = PENTATONIC_HZ[noteIndex];
 
-    const osc = ctx.createOscillator();
-    osc.type = placedCorrectly ? "sine" : "triangle";
-    osc.frequency.setValueAtTime(freq, now + 0.008);
+      const osc = ctx.createOscillator();
+      osc.type = placedCorrectly ? "sine" : "triangle";
+      osc.frequency.setValueAtTime(freq, now + 0.01);
 
-    const oGain = ctx.createGain();
-    oGain.gain.setValueAtTime(0.0001, now + 0.008);
-    oGain.gain.linearRampToValueAtTime(placedCorrectly ? 0.088 : 0.048, now + 0.026);
-    oGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.56);
+      const oGain = ctx.createGain();
+      oGain.gain.setValueAtTime(0.0001, now + 0.01);
+      oGain.gain.linearRampToValueAtTime(placedCorrectly ? 0.095 : 0.05, now + 0.028);
+      oGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.56);
 
-    osc.connect(oGain);
-    oGain.connect(this.sfxFilter);
-    osc.start(now + 0.008);
-    osc.stop(now + 0.62);
+      osc.connect(oGain);
+      oGain.connect(this.sfxFilter);
+      osc.start(now + 0.01);
+      osc.stop(now + 0.62);
+    });
   }
 
   public playCornerKnock(): void {

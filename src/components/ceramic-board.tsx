@@ -2,7 +2,7 @@
 
 import { useCallback, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { CORNER_INDICES, type TileItem } from "@/lib/glazes";
-import { earthenAudio, triggerHaptic } from "@/lib/audio";
+import { earthenAudio } from "@/lib/audio";
 
 interface CeramicBoardProps {
   tiles: TileItem[];
@@ -137,7 +137,6 @@ export function CeramicBoard({
 
     if (!dragState.isDragging) {
       earthenAudio.playPickup();
-      triggerHaptic(2);
       setSelectedIndex(null);
     }
 
@@ -193,7 +192,6 @@ export function CeramicBoard({
     if (selectedIndex === null) {
       setSelectedIndex(tapped);
       earthenAudio.playPickup();
-      triggerHaptic(2);
     } else if (selectedIndex === tapped) {
       setSelectedIndex(null);
       earthenAudio.playStoneSettle();
