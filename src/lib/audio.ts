@@ -18,7 +18,7 @@ function prefersReducedMotion(): boolean {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-export function triggerHaptic(pattern: number | number[] = 8): void {
+export function triggerHaptic(pattern: number | number[] = 3): void {
   if (typeof navigator === "undefined" || typeof navigator.vibrate !== "function") {
     return;
   }
@@ -340,34 +340,98 @@ class EarthenAudioEngine {
     osc.stop(now + 0.065);
   }
 
-  public playSwap(placedCorrectly = false, streak = 0): void {
+  public playStoneSettle(): void {
     if (!this.soundEnabled || this.sleeping) return;
     const ctx = this.ensureContext();
     if (!ctx || !this.sfxFilter || !this.noiseBuffer) return;
 
     const now = ctx.currentTime;
 
-    // Muted ceramic clack
-    const noise = ctx.createBufferSource();
-    noise.buffer = this.noiseBuffer;
+    // Soft stoneware body thud when a tile settles into a cell
+    const body = ctx.createOscillator();
+    body.type = "sine";
+    body.frequency.setValueAtTime(185 + Math.random() * 18, now);
+    body.frequency.exponentialRampToValueAtTime(86, now + 0.044);
 
-    const bp = ctx.createBiquadFilter();
-    bp.type = "bandpass";
-    bp.frequency.setValueAtTime(840 + Math.random() * 120, now);
-    bp.Q.setValueAtTime(2.6, now);
+    const bodyGain = ctx.createGain();
+    bodyGain.gain.setValueAtTime(0.0001, now);
+    bodyGain.gain.linearRampToValueAtTime(0.11, now + 0.003);
+    bodyGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.056);
 
-    const nGain = ctx.createGain();
-    nGain.gain.setValueAtTime(0.0001, now);
-    nGain.gain.linearRampToValueAtTime(0.11, now + 0.004);
-    nGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.036);
+    body.connect(bodyGain);
+    bodyGain.connect(this.sfxFilter);
+    body.start(now);
+    body.stop(now + 0.064);
 
-    noise.connect(bp);
-    bp.connect(nGain);
-    nGain.connect(this.sfxFilter);
-    noise.start(now);
-    noise.stop(now + 0.045);
+    // Primary crisp mineral/ceramic contact transient
+    const click1 = ctx.createBufferSource();
+    click1.buffer = this.noiseBuffer;
 
-    // Quiet, slow-decay warm pentatonic note
+    const bp1 = ctx.createBiquadFilter();
+    bp1.type = "bandpass";
+    bp1.frequency.setValueAtTime(1750 + Math.random() * 220, now);
+    bp1.Q.setValueAtTime(3.6, now);
+
+    const g1 = ctx.createGain();
+    g1.gain.setValueAtTime(0.0001, now);
+    g1.gain.linearRampToValueAtTime(0.125, now + 0.002);
+    g1.gain.exponentialRampToValueAtTime(0.0001, now + 0.02);
+
+    click1.connect(bp1);
+    bp1.connect(g1);
+    g1.connect(this.sfxFilter);
+    click1.start(now);
+    click1.stop(now + 0.026);
+
+    // Secondary micro-settle tap ~18ms later as ceramic rests flush on the tray
+    const t2 = now + 0.018;
+    const click2 = ctx.createBufferSource();
+    click2.buffer = this.noiseBuffer;
+
+    const bp2 = ctx.createBiquadFilter();
+    bp2.type = "bandpass";
+    bp2.frequency.setValueAtTime(1220 + Math.random() * 140, t2);
+    bp2.Q.setValueAtTime(3.0, t2);
+
+    const g2 = ctx.createGain();
+    g2.gain.setValueAtTime(0.0001, t2);
+    g2.gain.linearRampToValueAtTime(0.062, t2 + 0.002);
+    g2.gain.exponentialRampToValueAtTime(0.0001, t2 + 0.016);
+
+    click2.connect(bp2);
+    bp2.connect(g2);
+    g2.connect(this.sfxFilter);
+    click2.start(t2);
+    click2.stop(t2 + 0.022);
+
+    // Subtle damped stone harmonic ring
+    const ring = ctx.createOscillator();
+    ring.type = "triangle";
+    ring.frequency.setValueAtTime(530 + Math.random() * 35, now);
+    ring.frequency.exponentialRampToValueAtTime(495, now + 0.055);
+
+    const ringGain = ctx.createGain();
+    ringGain.gain.setValueAtTime(0.0001, now);
+    ringGain.gain.linearRampToValueAtTime(0.026, now + 0.003);
+    ringGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.062);
+
+    ring.connect(ringGain);
+    ringGain.connect(this.sfxFilter);
+    ring.start(now);
+    ring.stop(now + 0.07);
+  }
+
+  public playSwap(placedCorrectly = false, streak = 0): void {
+    if (!this.soundEnabled || this.sleeping) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxFilter || !this.noiseBuffer) return;
+
+    // Tactile stone placement sound
+    this.playStoneSettle();
+
+    const now = ctx.currentTime;
+
+    // Quiet, slow-decay warm pentatonic note paired with stone placement
     const noteIndex = placedCorrectly
       ? Math.min(PENTATONIC_HZ.length - 1, Math.max(0, streak))
       : this.swapNoteCounter++ % 5;
@@ -375,17 +439,17 @@ class EarthenAudioEngine {
 
     const osc = ctx.createOscillator();
     osc.type = placedCorrectly ? "sine" : "triangle";
-    osc.frequency.setValueAtTime(freq, now);
+    osc.frequency.setValueAtTime(freq, now + 0.008);
 
     const oGain = ctx.createGain();
-    oGain.gain.setValueAtTime(0.0001, now);
-    oGain.gain.linearRampToValueAtTime(placedCorrectly ? 0.095 : 0.055, now + 0.018);
-    oGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.55);
+    oGain.gain.setValueAtTime(0.0001, now + 0.008);
+    oGain.gain.linearRampToValueAtTime(placedCorrectly ? 0.088 : 0.048, now + 0.026);
+    oGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.56);
 
     osc.connect(oGain);
     oGain.connect(this.sfxFilter);
-    osc.start(now);
-    osc.stop(now + 0.6);
+    osc.start(now + 0.008);
+    osc.stop(now + 0.62);
   }
 
   public playCornerKnock(): void {

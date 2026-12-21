@@ -23,23 +23,70 @@ export interface TileItem {
 
 export const CORNER_INDICES = new Set([0, 4, 20, 24]);
 
+export function orientCornersLightestToDarkest(
+  corners: [string, string, string, string],
+): [string, string, string, string] {
+  const lightness = corners.map((hex) => hexToOklab(hex).L);
+
+  let lightestIdx = 0;
+  let darkestIdx = 0;
+  for (let i = 1; i < 4; i++) {
+    if (lightness[i] > lightness[lightestIdx]) lightestIdx = i;
+    if (lightness[i] < lightness[darkestIdx]) darkestIdx = i;
+  }
+
+  const [c0, c1, c2, c3] = corners;
+
+  // Preserve exact 2D gradient orientation via rigid board rotations when lightest & darkest are diagonally opposite
+  if (lightestIdx === 0 && darkestIdx === 3) return [c0, c1, c2, c3];
+  if (lightestIdx === 3 && darkestIdx === 0) return [c3, c2, c1, c0];
+  if (lightestIdx === 1 && darkestIdx === 2) return [c1, c3, c0, c2];
+  if (lightestIdx === 2 && darkestIdx === 1) return [c2, c0, c3, c1];
+
+  // Fallback for any non-diagonal pair: place lightest top-left, darkest bottom-right
+  const remaining = [0, 1, 2, 3].filter(
+    (idx) => idx !== lightestIdx && idx !== darkestIdx,
+  );
+  return [
+    corners[lightestIdx],
+    corners[remaining[0]],
+    corners[remaining[1]],
+    corners[darkestIdx],
+  ];
+}
+
 export const STARTER_GLAZES: GlazePalette[] = [
   {
     id: "hearth-and-clay",
     name: "Hearth & Clay",
-    corners: ["#9E4F3A", "#C7A882", "#38261E", "#8A663B"],
+    corners: orientCornersLightestToDarkest([
+      "#9E4F3A",
+      "#C7A882",
+      "#38261E",
+      "#8A663B",
+    ]),
     isStarter: true,
   },
   {
     id: "kiln-rose",
     name: "Kiln Rose",
-    corners: ["#9A5C5E", "#C5AE96", "#3B252E", "#844B39"],
+    corners: orientCornersLightestToDarkest([
+      "#9A5C5E",
+      "#C5AE96",
+      "#3B252E",
+      "#844B39",
+    ]),
     isStarter: true,
   },
   {
     id: "tea-house",
     name: "Tea House",
-    corners: ["#5A6B4E", "#BFA98B", "#342921", "#8F6239"],
+    corners: orientCornersLightestToDarkest([
+      "#5A6B4E",
+      "#BFA98B",
+      "#342921",
+      "#8F6239",
+    ]),
     isStarter: true,
   },
 ];
@@ -261,13 +308,15 @@ export function generateProceduralGlaze(options?: {
       [order[1], order[3]] = [order[3], order[1]];
     }
 
-    const candidate = order.map((roleIdx) => {
+    const rawCandidate = order.map((roleIdx) => {
       const role = archetype[roleIdx];
       const L = sampleRange(rng, role.LMin, role.LMax);
       const C = sampleRange(rng, role.CMin, role.CMax);
       const H = sampleHue(rng, role.hueRanges);
       return oklchToHex(L, C, H);
     }) as [string, string, string, string];
+
+    const candidate = orientCornersLightestToDarkest(rawCandidate);
 
     if (!validateGlazeCorners(candidate)) continue;
     if (
@@ -280,6 +329,8 @@ export function generateProceduralGlaze(options?: {
     corners = candidate;
     break;
   }
+
+  corners = orientCornersLightestToDarkest(corners);
 
   const name = pickGlazeName(rng, options?.previousName);
   const id = options?.isDaily && options.localDate
@@ -305,7 +356,8 @@ export function getDailyGlaze(localDate: string): GlazePalette {
 }
 
 export function buildSolvedTiles(glaze: GlazePalette): TileItem[] {
-  return interpolateGrid5x5(glaze.corners).map((cell) => ({
+  const orientedCorners = orientCornersLightestToDarkest(glaze.corners);
+  return interpolateGrid5x5(orientedCorners).map((cell) => ({
     solvedIndex: cell.solvedIndex,
     hex: cell.hex,
     isCorner: CORNER_INDICES.has(cell.solvedIndex),

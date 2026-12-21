@@ -137,7 +137,7 @@ export function CeramicBoard({
 
     if (!dragState.isDragging) {
       earthenAudio.playPickup();
-      triggerHaptic(4);
+      triggerHaptic(2);
       setSelectedIndex(null);
     }
 
@@ -181,6 +181,9 @@ export function CeramicBoard({
       ) {
         triggerSwapVisual(current.sourceIndex, current.hoverIndex);
         onSwap(current.sourceIndex, current.hoverIndex);
+      } else {
+        // Gentle stone settle when released back onto its own cell
+        earthenAudio.playStoneSettle();
       }
       return;
     }
@@ -190,10 +193,10 @@ export function CeramicBoard({
     if (selectedIndex === null) {
       setSelectedIndex(tapped);
       earthenAudio.playPickup();
-      triggerHaptic(4);
+      triggerHaptic(2);
     } else if (selectedIndex === tapped) {
       setSelectedIndex(null);
-      earthenAudio.playPickup();
+      earthenAudio.playStoneSettle();
     } else {
       const from = selectedIndex;
       setSelectedIndex(null);

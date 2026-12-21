@@ -282,7 +282,7 @@ export function EarthenApp({ initialUser = null }: EarthenAppProps) {
       setNudgePair(null);
       setSessionBoards((b) => b + 1);
       earthenAudio.playCompletionChord();
-      triggerHaptic([8, 40, 12]);
+      triggerHaptic([4, 60, 5]);
 
       const todayKey = getLocalDateKey();
       setLocalState((prev) => {
@@ -319,7 +319,7 @@ export function EarthenApp({ initialUser = null }: EarthenAppProps) {
         }
 
         earthenAudio.playSwap(placedCorrectly, streakRef.current);
-        triggerHaptic(8);
+        triggerHaptic(3);
         setSessionSwaps((s) => s + 1);
 
         if (isBoardSolved(next)) {
@@ -369,7 +369,7 @@ export function EarthenApp({ initialUser = null }: EarthenAppProps) {
     const pair = findGentleNudgePair(tiles);
     if (!pair) return;
     earthenAudio.playNudge();
-    triggerHaptic(6);
+    triggerHaptic(3);
     setNudgePair(pair);
     if (nudgeTimerRef.current) clearTimeout(nudgeTimerRef.current);
     nudgeTimerRef.current = setTimeout(() => {
@@ -421,7 +421,7 @@ export function EarthenApp({ initialUser = null }: EarthenAppProps) {
 
   const handleGoodnight = () => {
     earthenAudio.playLampClickAndFadeOut(2.5);
-    triggerHaptic(10);
+    triggerHaptic(4);
     setIsSleeping(true);
     requestAnimationFrame(() => {
       setSleepFadeIn(true);
@@ -439,7 +439,7 @@ export function EarthenApp({ initialUser = null }: EarthenAppProps) {
   const wakeIntoNewSession = useCallback(() => {
     cancelWakeHold();
     earthenAudio.wakeFromSleep();
-    triggerHaptic(8);
+    triggerHaptic(4);
     // Reset dimness smoothly back to starting dusk level
     setElapsedActiveSeconds(0);
     setSessionBoards(0);
