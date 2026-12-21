@@ -51,7 +51,7 @@ export function HubApp() {
   return (
     <HubNavigationProvider value={navigate}>
       {pathname === "/auth" ? (
-        <main className="flex flex-1 flex-col items-center justify-center gap-4 bg-[#14110F] p-8 text-center text-[#D9CBB8]">
+        <main className="flex flex-1 flex-col items-center justify-center gap-4 bg-black p-8 text-center text-[#D9CBB8]">
           <p className="max-w-sm text-sm text-[#8E7F70]">
             {hubSession
               ? `Signed in via Game Hub as ${hubSession.user.name || hubSession.user.email}. Manage your account from the Game Hub lobby.`

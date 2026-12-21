@@ -3,17 +3,13 @@
 import {
   useCallback,
   useEffect,
-  useMemo,
   useRef,
   useState,
-  type CSSProperties,
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { CeramicBoard } from "@/components/ceramic-board";
 import { KilnDrawer } from "@/components/kiln-drawer";
-import { RainyNightBg } from "@/components/rainy-night-bg";
 import { earthenAudio } from "@/lib/audio";
-import { lerpHex } from "@/lib/color";
 import {
   formatReadableDate,
   getLocalDateKey,
@@ -86,12 +82,6 @@ export function EarthenApp({ initialUser = null }: EarthenAppProps) {
   } | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
 
-  // Progressive Eye-Adaptation Dimming state
-  const [elapsedActiveSeconds, setElapsedActiveSeconds] = useState(0);
-  const [sessionBoards, setSessionBoards] = useState(0);
-  const [sessionSwaps, setSessionSwaps] = useState(0);
-  const [bonusDimness, setBonusDimness] = useState(0);
-
   // Sleep / OLED Black state
   const [isSleeping, setIsSleeping] = useState(false);
   const [sleepFadeIn, setSleepFadeIn] = useState(false);
@@ -108,35 +98,6 @@ export function EarthenApp({ initialUser = null }: EarthenAppProps) {
   const wakeStartRef = useRef<number>(0);
   const wakePointRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const hubBridgeRef = useRef<ReturnType<typeof createHubBridge> | null>(null);
-
-  // Compute monotonic dimness [0..1] reaching full night dimness over ~8-12 min or 2-3 boards
-  const dimness = useMemo(() => {
-    const raw =
-      elapsedActiveSeconds / 600 +
-      sessionBoards * 0.34 +
-      sessionSwaps * 0.0025 +
-      bonusDimness;
-    return Math.max(0, Math.min(1, raw));
-  }, [elapsedActiveSeconds, sessionBoards, sessionSwaps, bonusDimness]);
-
-  // Couple audio gain & lowpass cutoff to dimness
-  useEffect(() => {
-    earthenAudio.setDimness(dimness);
-  }, [dimness]);
-
-  // Two-tier eye-adaptation CSS variables (Background & Chrome dim deeply; Tile Grid dims gently to ~54% floor)
-  const themeVars = useMemo(() => {
-    const chromeDim = Math.pow(dimness, 0.75);
-    const tileBrightness = 1 - 0.46 * Math.pow(dimness, 1.15);
-    const tileSepia = dimness * 0.08;
-    return {
-      "--earthen-bg": lerpHex("#14110F", "#000000", chromeDim),
-      "--earthen-surface": lerpHex("#1C1714", "#060504", chromeDim),
-      "--earthen-chrome-opacity": (1 - chromeDim * 0.54).toFixed(3),
-      "--earthen-tile-brightness": tileBrightness.toFixed(3),
-      "--earthen-tile-sepia": tileSepia.toFixed(3),
-    } as CSSProperties;
-  }, [dimness]);
 
   // Keep modeRef in sync for midnight rollover callback
   useEffect(() => {
@@ -203,16 +164,6 @@ export function EarthenApp({ initialUser = null }: EarthenAppProps) {
       hubBridgeRef.current = null;
     };
   }, []);
-
-  // Continuous elapsed play time ticker for smooth eye-adaptation dimming
-  useEffect(() => {
-    if (isSleeping) return;
-    const interval = setInterval(() => {
-      if (typeof document !== "undefined" && document.hidden) return;
-      setElapsedActiveSeconds((prev) => prev + 1);
-    }, 1000);
-    return () => clearInterval(interval);
-  }, [isSleeping]);
 
   // Local-midnight rollover detection (timer + focus + visibilitychange)
   useEffect(() => {
@@ -281,7 +232,6 @@ export function EarthenApp({ initialUser = null }: EarthenAppProps) {
     (completedGlaze: GlazePalette) => {
       setIsFused(true);
       setNudgePair(null);
-      setSessionBoards((b) => b + 1);
       earthenAudio.playCompletionChord();
 
       const todayKey = getLocalDateKey();
@@ -320,7 +270,6 @@ export function EarthenApp({ initialUser = null }: EarthenAppProps) {
       // Trigger stone placement audio synchronously inside the pointer gesture
       earthenAudio.playSwap(placedCorrectly, streakRef.current);
       setTiles(next);
-      setSessionSwaps((s) => s + 1);
 
       if (isBoardSolved(next)) {
         setTimeout(() => handleBoardSolved(glaze), 120);
@@ -389,15 +338,11 @@ export function EarthenApp({ initialUser = null }: EarthenAppProps) {
   }, []);
 
   const dealNextBoard = useCallback(
-    (nextMode: "wind-down" | "daily", deepenDimness: boolean) => {
+    (nextMode: "wind-down" | "daily") => {
       setIsDealing(true);
       setShowBedtimePrompt(false);
       setNudgePair(null);
       streakRef.current = 0;
-
-      if (deepenDimness) {
-        setBonusDimness((d) => Math.min(1, d + 0.08));
-      }
 
       setTimeout(() => {
         let nextGlaze: GlazePalette;
@@ -449,11 +394,6 @@ export function EarthenApp({ initialUser = null }: EarthenAppProps) {
   const wakeIntoNewSession = useCallback(() => {
     cancelWakeHold();
     earthenAudio.wakeFromSleep();
-    // Reset dimness smoothly back to starting dusk level
-    setElapsedActiveSeconds(0);
-    setSessionBoards(0);
-    setSessionSwaps(0);
-    setBonusDimness(0);
     setSleepFadeIn(false);
 
     const freshGlaze = generateProceduralGlaze({
@@ -527,27 +467,9 @@ export function EarthenApp({ initialUser = null }: EarthenAppProps) {
   const dailyCompletedToday = localState.dailyCompletedDates.includes(localDate);
 
   return (
-    <main
-      className="relative flex min-h-[100dvh] w-full flex-col items-center justify-between overflow-hidden px-4 pb-6 pt-6 sm:pb-8 sm:pt-8"
-      style={{
-        ...themeVars,
-        backgroundColor: "var(--earthen-bg, #14110F)",
-        color: "#D9CBB8",
-        transition: "background-color 1100ms ease",
-      }}
-    >
-      {/* Rainy Night Window Atmosphere */}
-      <RainyNightBg
-        dimness={dimness}
-        rainActive={localState.rainEnabled}
-        isSleeping={isSleeping}
-      />
-
+    <main className="relative flex min-h-[100dvh] w-full flex-col items-center justify-between overflow-hidden bg-black px-4 pb-6 pt-6 text-[#D9CBB8] sm:pb-8 sm:pt-8">
       {/* Quiet Top Header */}
-      <header
-        className="relative z-10 flex w-full max-w-[416px] flex-col items-center text-center transition-opacity duration-1000"
-        style={{ opacity: "var(--earthen-chrome-opacity, 1)" }}
-      >
+      <header className="relative z-10 flex w-full max-w-[416px] flex-col items-center text-center">
         <h1 className="font-serif text-[28px] font-normal tracking-[0.06em] text-[#D9CBB8]">
           Earthen
         </h1>
@@ -574,10 +496,7 @@ export function EarthenApp({ initialUser = null }: EarthenAppProps) {
       </section>
 
       {/* Lower Thumb Zone: Minimal Zero-Pressure Controls OR Bedtime Check-In */}
-      <footer
-        className="relative z-10 flex min-h-[126px] w-full max-w-[416px] flex-col items-center justify-end transition-opacity duration-1000"
-        style={{ opacity: "var(--earthen-chrome-opacity, 1)" }}
-      >
+      <footer className="relative z-10 flex min-h-[126px] w-full max-w-[416px] flex-col items-center justify-end">
         {showBedtimePrompt ? (
           <div className="w-full space-y-3 text-center animate-earthen-fade">
             <div>
@@ -598,8 +517,8 @@ export function EarthenApp({ initialUser = null }: EarthenAppProps) {
               </button>
               <button
                 type="button"
-                onClick={() => dealNextBoard("wind-down", true)}
-                className="min-h-[48px] flex-1 rounded-xl border border-[#D9CBB8]/12 bg-[#1C1714]/70 px-4 text-sm tracking-wide text-[#D9CBB8]/85 transition hover:border-[#D9CBB8]/25 hover:text-[#D9CBB8] active:scale-[0.98]"
+                onClick={() => dealNextBoard("wind-down")}
+                className="min-h-[48px] flex-1 rounded-xl border border-[#D9CBB8]/12 bg-[#14110F] px-4 text-sm tracking-wide text-[#D9CBB8]/85 transition hover:border-[#D9CBB8]/25 hover:text-[#D9CBB8] active:scale-[0.98]"
               >
                 Not yet, another board
               </button>
@@ -608,8 +527,7 @@ export function EarthenApp({ initialUser = null }: EarthenAppProps) {
         ) : (
           <nav
             aria-label="Puzzle controls"
-            className="flex w-full items-center justify-around rounded-2xl border border-[#D9CBB8]/6 px-2 py-1.5"
-            style={{ backgroundColor: "var(--earthen-surface, #1C1714)" }}
+            className="flex w-full items-center justify-around rounded-2xl border border-[#D9CBB8]/8 bg-[#12100E] px-2 py-1.5"
           >
             {/* Night Rain Toggle */}
             <button
@@ -748,7 +666,7 @@ export function EarthenApp({ initialUser = null }: EarthenAppProps) {
         user={user}
         guestId={localState.guestId}
         guestDisplayName={localState.guestDisplayName}
-        onSelectMode={(nextMode) => dealNextBoard(nextMode, false)}
+        onSelectMode={(nextMode) => dealNextBoard(nextMode)}
         onSelectGlaze={(picked) => dealSpecificGlaze(picked)}
         onUpdateGuestName={handleUpdateGuestName}
         onUpdateUserName={handleUpdateUserName}

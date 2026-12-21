@@ -227,10 +227,10 @@ export function CeramicBoard({
         className="earthen-board-tray relative aspect-square w-full max-w-[min(92vw,416px)] select-none overflow-hidden rounded-[14px]"
         style={{
           touchAction: "none",
-          backgroundColor: "var(--earthen-surface, #1C1714)",
+          backgroundColor: "#12100E",
           padding: isFused ? "0px" : "7px",
           transition:
-            "padding 700ms cubic-bezier(0.22, 1, 0.36, 1), background-color 900ms ease, opacity 400ms ease",
+            "padding 700ms cubic-bezier(0.22, 1, 0.36, 1), opacity 400ms ease",
           opacity: isDealing ? 0.15 : 1,
         }}
       >
@@ -281,8 +281,6 @@ export function CeramicBoard({
                 style={{
                   backgroundColor: tile.hex,
                   borderRadius: getFusedCornerRadius(index),
-                  filter:
-                    "brightness(var(--earthen-tile-brightness, 1)) sepia(var(--earthen-tile-sepia, 0))",
                   transform: isSelected
                     ? "scale(1.06)"
                     : isDragHover
@@ -298,7 +296,7 @@ export function CeramicBoard({
                         ? "0 0 0 2px rgba(200, 138, 82, 0.72), inset 1px 1px 0 rgba(255, 240, 220, 0.16)"
                         : "inset 1px 1px 0 rgba(255, 240, 220, 0.16), inset -1.5px -2px 3px rgba(8, 5, 3, 0.34), 0 1px 2px rgba(0, 0, 0, 0.22)",
                   transition:
-                    "border-radius 700ms cubic-bezier(0.22, 1, 0.36, 1), transform 220ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 300ms ease, opacity 180ms ease, filter 900ms ease",
+                    "border-radius 700ms cubic-bezier(0.22, 1, 0.36, 1), transform 220ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 300ms ease, opacity 180ms ease",
                 }}
               >
                 {/* Subtle ceramic glaze specular sheen */}
@@ -354,8 +352,6 @@ export function CeramicBoard({
             width: `${dragState.tileWidth}px`,
             height: `${dragState.tileHeight}px`,
             backgroundColor: draggingTile.hex,
-            filter:
-              "brightness(var(--earthen-tile-brightness, 1)) sepia(var(--earthen-tile-sepia, 0))",
             transform: `translate3d(${dragState.currentX - dragState.offsetX}px, ${dragState.currentY - dragState.offsetY}px, 0) scale(1.09)`,
             boxShadow:
               "0 0 0 1.5px rgba(200, 138, 82, 0.65), 0 14px 30px rgba(0, 0, 0, 0.55), inset 1px 1px 0 rgba(255, 240, 220, 0.24)",

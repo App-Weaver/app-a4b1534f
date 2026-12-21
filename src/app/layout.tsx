@@ -19,11 +19,11 @@ const cormorant = Cormorant_Garamond({
 export const metadata: Metadata = {
   title: "Earthen",
   description:
-    "A sleep-safe bedtime ceramic gradient puzzle that gently dims to prepare your eyes for rest.",
+    "A calm, sleep-safe bedtime ceramic gradient puzzle set against a pure black canvas.",
 };
 
 export const viewport: Viewport = {
-  themeColor: "#14110F",
+  themeColor: "#000000",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
@@ -32,7 +32,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       lang="en"
       className={`${geistSans.variable} ${cormorant.variable} h-full antialiased`}
     >
-      <body className="flex min-h-full flex-col bg-[#14110F] text-[#D9CBB8]">
+      <body className="flex min-h-full flex-col bg-black text-[#D9CBB8]">
         {children}
         <UpdateNotice />
         <Analytics />

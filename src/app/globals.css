@@ -1,10 +1,10 @@
 @import "tailwindcss";
 
 :root {
-  --background: #14110f;
+  --background: #000000;
   --foreground: #d9cbb8;
   --primary: #c88a52;
-  --surface: #1c1714;
+  --surface: #12100e;
   --muted: #8e7f70;
 }
 
@@ -18,7 +18,7 @@
 
 html,
 body {
-  background-color: #14110f;
+  background-color: #000000;
   color: #d9cbb8;
   overscroll-behavior: none;
 }

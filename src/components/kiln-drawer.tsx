@@ -330,7 +330,6 @@ export function KilnDrawer({
                         className="h-8 w-8 shrink-0 rounded-md"
                         style={{
                           background: `linear-gradient(135deg, ${palette.corners[0]} 0%, ${palette.corners[1]} 48%, ${palette.corners[3]} 100%)`,
-                          filter: "brightness(var(--earthen-tile-brightness, 1))",
                         }}
                       />
                       <span className="min-w-0 flex-1">
@@ -369,7 +368,6 @@ export function KilnDrawer({
                         className="h-12 w-full"
                         style={{
                           background: `linear-gradient(135deg, ${glaze.corners[0]} 0%, ${glaze.corners[1]} 45%, ${glaze.corners[3]} 100%)`,
-                          filter: "brightness(var(--earthen-tile-brightness, 1))",
                         }}
                       />
                       <div className="px-2 py-1.5">
