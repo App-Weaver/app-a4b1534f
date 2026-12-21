@@ -114,10 +114,11 @@ export function oklabDistance(c1: Oklab, c2: Oklab): number {
 
 export function isSleepSafeWarmHex(hex: string): boolean {
   const [r, g, b] = hexToRgb255(hex);
-  // Prevent blue-light spikes and overly bright whites
-  if (b > 175) return false;
-  if (b > r + 14) return false;
-  if (r > 228 && g > 218 && b > 205) return false;
+  // Prevent glaring whites and harsh neon blue/cyan spikes while allowing rich muted ceramic glazes
+  if (b > 186) return false;
+  if (b - r > 58) return false;
+  if (g - r > 62 && b > 145) return false;
+  if (r > 226 && g > 220 && b > 212) return false;
   return true;
 }
 

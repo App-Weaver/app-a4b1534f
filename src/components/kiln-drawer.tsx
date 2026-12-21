@@ -4,7 +4,12 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { SignOutButton } from "@/components/sign-out-button";
 import { formatReadableDate } from "@/lib/date";
-import { getDailyGlaze } from "@/lib/glazes";
+import {
+  generateProceduralGlaze,
+  getDailyGlaze,
+  STARTER_GLAZES,
+  type GlazePalette,
+} from "@/lib/glazes";
 import { getNextMilestone, type SavedGlazeRecord } from "@/lib/storage";
 
 interface UserInfo {
@@ -33,6 +38,7 @@ interface KilnDrawerProps {
   open: boolean;
   onClose: () => void;
   mode: "wind-down" | "daily";
+  currentGlazeId: string;
   localDate: string;
   dailyCompletedToday: boolean;
   totalBoardsFired: number;
@@ -41,6 +47,7 @@ interface KilnDrawerProps {
   guestId: string;
   guestDisplayName: string;
   onSelectMode: (mode: "wind-down" | "daily") => void;
+  onSelectGlaze: (glaze: GlazePalette) => void;
   onUpdateGuestName: (name: string) => Promise<void>;
   onUpdateUserName: (name: string) => Promise<void>;
 }
@@ -49,6 +56,7 @@ export function KilnDrawer({
   open,
   onClose,
   mode,
+  currentGlazeId,
   localDate,
   dailyCompletedToday,
   totalBoardsFired,
@@ -57,6 +65,7 @@ export function KilnDrawer({
   guestId,
   guestDisplayName,
   onSelectMode,
+  onSelectGlaze,
   onUpdateGuestName,
   onUpdateUserName,
 }: KilnDrawerProps) {
@@ -280,6 +289,64 @@ export function KilnDrawer({
                   ? "Finish your first board to place a glaze on your shelf."
                   : `${totalBoardsFired} calm glaze${totalBoardsFired === 1 ? "" : "s"} fired across your evenings.`}
               </p>
+            </div>
+
+            {/* Curated Glaze Palettes */}
+            <div>
+              <div className="mb-2.5 flex items-center justify-between">
+                <h3 className="text-xs uppercase tracking-[0.14em] text-[#8E7F70]">
+                  Glaze Studio
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onSelectGlaze(generateProceduralGlaze());
+                    onClose();
+                  }}
+                  className="text-xs text-[#C88A52] transition hover:underline"
+                >
+                  Mix fresh glaze
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {STARTER_GLAZES.map((palette) => {
+                  const isActive = palette.id === currentGlazeId;
+                  const isFired = completedGlazes.some((g) => g.id === palette.id);
+                  return (
+                    <button
+                      key={palette.id}
+                      type="button"
+                      onClick={() => {
+                        onSelectGlaze(palette);
+                        onClose();
+                      }}
+                      className={`group flex items-center gap-2.5 rounded-xl border p-2 text-left transition active:scale-[0.98] ${
+                        isActive
+                          ? "border-[#C88A52]/55 bg-[#C88A52]/10"
+                          : "border-[#D9CBB8]/8 bg-[#14110F]/50 hover:border-[#D9CBB8]/20"
+                      }`}
+                    >
+                      <span
+                        className="h-8 w-8 shrink-0 rounded-md"
+                        style={{
+                          background: `linear-gradient(135deg, ${palette.corners[0]} 0%, ${palette.corners[1]} 48%, ${palette.corners[3]} 100%)`,
+                          filter: "brightness(var(--earthen-tile-brightness, 1))",
+                        }}
+                      />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate font-serif text-sm text-[#D9CBB8]">
+                          {palette.name}
+                        </span>
+                        {isFired && (
+                          <span className="block text-[10px] text-[#8E7F70]">
+                            Fired
+                          </span>
+                        )}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             {/* Fired Glaze Collection */}

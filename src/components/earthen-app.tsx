@@ -11,6 +11,7 @@ import {
 } from "react";
 import { CeramicBoard } from "@/components/ceramic-board";
 import { KilnDrawer } from "@/components/kiln-drawer";
+import { RainyNightBg } from "@/components/rainy-night-bg";
 import { earthenAudio } from "@/lib/audio";
 import { lerpHex } from "@/lib/color";
 import {
@@ -372,6 +373,21 @@ export function EarthenApp({ initialUser = null }: EarthenAppProps) {
     }, 2200);
   };
 
+  const dealSpecificGlaze = useCallback((pickedGlaze: GlazePalette) => {
+    setIsDealing(true);
+    setShowBedtimePrompt(false);
+    setNudgePair(null);
+    streakRef.current = 0;
+
+    setTimeout(() => {
+      setMode("wind-down");
+      setGlaze(pickedGlaze);
+      setTiles(dealGlazeBoard(pickedGlaze, false));
+      setIsFused(false);
+      setIsDealing(false);
+    }, 220);
+  }, []);
+
   const dealNextBoard = useCallback(
     (nextMode: "wind-down" | "daily", deepenDimness: boolean) => {
       setIsDealing(true);
@@ -520,9 +536,16 @@ export function EarthenApp({ initialUser = null }: EarthenAppProps) {
         transition: "background-color 1100ms ease",
       }}
     >
+      {/* Rainy Night Window Atmosphere */}
+      <RainyNightBg
+        dimness={dimness}
+        rainActive={localState.rainEnabled}
+        isSleeping={isSleeping}
+      />
+
       {/* Quiet Top Header */}
       <header
-        className="flex w-full max-w-[416px] flex-col items-center text-center transition-opacity duration-1000"
+        className="relative z-10 flex w-full max-w-[416px] flex-col items-center text-center transition-opacity duration-1000"
         style={{ opacity: "var(--earthen-chrome-opacity, 1)" }}
       >
         <h1 className="font-serif text-[28px] font-normal tracking-[0.06em] text-[#D9CBB8]">
@@ -539,7 +562,7 @@ export function EarthenApp({ initialUser = null }: EarthenAppProps) {
       </header>
 
       {/* Center 5x5 Ceramic Glaze Puzzle */}
-      <section className="my-auto flex w-full max-w-[416px] flex-col items-center py-3">
+      <section className="relative z-10 my-auto flex w-full max-w-[416px] flex-col items-center py-3">
         <CeramicBoard
           tiles={tiles}
           isFused={isFused}
@@ -552,7 +575,7 @@ export function EarthenApp({ initialUser = null }: EarthenAppProps) {
 
       {/* Lower Thumb Zone: Minimal Zero-Pressure Controls OR Bedtime Check-In */}
       <footer
-        className="flex min-h-[126px] w-full max-w-[416px] flex-col items-center justify-end transition-opacity duration-1000"
+        className="relative z-10 flex min-h-[126px] w-full max-w-[416px] flex-col items-center justify-end transition-opacity duration-1000"
         style={{ opacity: "var(--earthen-chrome-opacity, 1)" }}
       >
         {showBedtimePrompt ? (
@@ -717,6 +740,7 @@ export function EarthenApp({ initialUser = null }: EarthenAppProps) {
         open={drawerOpen}
         onClose={() => setDrawerOpen(false)}
         mode={mode}
+        currentGlazeId={glaze.id}
         localDate={localDate}
         dailyCompletedToday={dailyCompletedToday}
         totalBoardsFired={localState.totalBoardsFired}
@@ -725,6 +749,7 @@ export function EarthenApp({ initialUser = null }: EarthenAppProps) {
         guestId={localState.guestId}
         guestDisplayName={localState.guestDisplayName}
         onSelectMode={(nextMode) => dealNextBoard(nextMode, false)}
+        onSelectGlaze={(picked) => dealSpecificGlaze(picked)}
         onUpdateGuestName={handleUpdateGuestName}
         onUpdateUserName={handleUpdateUserName}
       />
